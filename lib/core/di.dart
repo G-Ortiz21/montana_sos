@@ -4,15 +4,17 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../features/chat/data/chat_remote_data_source.dart';
 import '../features/chat/data/chat_repository_impl.dart';
 import '../features/chat/domain/chat_repository.dart';
+import '../features/fall_detection/data/accelerometer_repository_impl.dart';
+import '../features/fall_detection/data/real_accelerometer_source.dart';
+import '../features/fall_detection/data/simulated_accelerometer_source.dart';
+import '../features/fall_detection/domain/accelerometer_repository.dart';
 import '../features/location/data/location_repository_impl.dart';
 import '../features/location/domain/location_repository.dart';
 
 final getIt = GetIt.instance;
 
 void setupDi() {
-  getIt.registerLazySingleton<SupabaseClient>(
-    () => Supabase.instance.client,
-  );
+  getIt.registerLazySingleton<SupabaseClient>(() => Supabase.instance.client);
   getIt.registerLazySingleton(
     () => ChatRemoteDataSource(getIt<SupabaseClient>()),
   );
@@ -21,5 +23,22 @@ void setupDi() {
   );
   getIt.registerLazySingleton<LocationRepository>(
     () => LocationRepositoryImpl(getIt<SupabaseClient>()),
+  );
+  getIt.registerLazySingleton<RealAccelerometerSource>(
+    () => RealAccelerometerSource(),
+  );
+  getIt.registerLazySingleton<SimulatedAccelerometerSource>(
+    () => SimulatedAccelerometerSource(),
+    dispose: (source) => source.dispose(),
+  );
+  getIt.registerLazySingleton<AccelerometerRepositoryImpl>(
+    () => AccelerometerRepositoryImpl(
+      getIt<RealAccelerometerSource>(),
+      getIt<SimulatedAccelerometerSource>(),
+    ),
+    dispose: (repository) => repository.dispose(),
+  );
+  getIt.registerLazySingleton<AccelerometerRepository>(
+    () => getIt<AccelerometerRepositoryImpl>(),
   );
 }
