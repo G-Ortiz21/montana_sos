@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:get_it/get_it.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:montana_sos/core/result.dart';
 import 'package:montana_sos/features/chat/domain/chat_message.dart';
 import 'package:montana_sos/features/chat/domain/chat_repository.dart';
+import 'package:montana_sos/features/fall_detection/domain/accelerometer_repository.dart';
+import 'package:montana_sos/features/fall_detection/domain/fall_event_repository.dart';
+import 'package:montana_sos/features/fall_detection/domain/sensor_mode.dart';
 import 'package:montana_sos/features/location/domain/location_permission_status.dart';
 import 'package:montana_sos/features/location/domain/location_repository.dart';
 import 'package:montana_sos/features/location/domain/position_data.dart';
@@ -13,16 +18,25 @@ import 'package:montana_sos/main.dart';
 
 final _getIt = GetIt.instance;
 late _FakeLocationRepository _locationRepository;
+late _FakeAccelerometerRepository _accelerometerRepository;
+late _FakeChatRepository _chatRepository;
+late _FakeFallEventRepository _fallEventRepository;
 
 void main() {
   setUp(() {
     _locationRepository = _FakeLocationRepository();
-    _getIt.registerSingleton<ChatRepository>(_FakeChatRepository());
+    _accelerometerRepository = _FakeAccelerometerRepository();
+    _chatRepository = _FakeChatRepository();
+    _fallEventRepository = _FakeFallEventRepository();
+    _getIt.registerSingleton<ChatRepository>(_chatRepository);
     _getIt.registerSingleton<LocationRepository>(_locationRepository);
+    _getIt.registerSingleton<AccelerometerRepository>(_accelerometerRepository);
+    _getIt.registerSingleton<FallEventRepository>(_fallEventRepository);
   });
 
   tearDown(() async {
     await _getIt.reset();
+    await _accelerometerRepository.dispose();
   });
 
   test('RoleCubit stores the selected role', () {
@@ -128,9 +142,72 @@ void main() {
       expect(_locationRepository.saveCount, 2);
     },
   );
+
+  testWidgets('Simulator controls require simulated mode', (tester) async {
+    await tester.pumpWidget(const MyApp());
+
+    expect(find.text('Sensor: Real'), findsOneWidget);
+    await tester.tap(find.text('Sensor: Real'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sensor real / Simulado'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNull);
+    expect(_simulateFallButton(tester).onPressed, isNull);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(_accelerometerRepository.mode, SensorMode.simulated);
+    expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNotNull);
+    expect(_simulateFallButton(tester).onPressed, isNotNull);
+
+    tester.widget<Slider>(find.byType(Slider)).onChanged!.call(17.5);
+    await tester.pump();
+    expect(_accelerometerRepository.simulatedValue, 17.5);
+
+    await tester.tap(find.text('Simular caída'));
+    expect(_accelerometerRepository.simulatedFallCount, 1);
+  });
+
+  testWidgets('Andinista can confirm a detected fall', (tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.tap(find.text('Entrar como andinista'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Sensor: Real'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Simular caída'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Posible caída detectada'), findsOneWidget);
+    expect(find.text('Estoy bien'), findsOneWidget);
+
+    await tester.tap(find.text('Estoy bien'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Posible caída detectada'), findsNothing);
+    expect(_fallEventRepository.events.single.status, 'confirmed_ok');
+    expect(_fallEventRepository.events.single.lat, 46.8523);
+    expect(_fallEventRepository.events.single.lng, -121.7603);
+    expect(_chatRepository.systemMessages, [
+      'El andinista indicó que está bien',
+    ]);
+  });
+}
+
+FilledButton _simulateFallButton(WidgetTester tester) {
+  final finder = find.ancestor(
+    of: find.text('Simular caída'),
+    matching: find.byType(FilledButton),
+  );
+  return tester.widget<FilledButton>(finder);
 }
 
 class _FakeChatRepository implements ChatRepository {
+  final systemMessages = <String>[];
+
   @override
   Stream<List<ChatMessage>> watchMessages() {
     final now = DateTime.utc(2026);
@@ -166,8 +243,31 @@ class _FakeChatRepository implements ChatRepository {
 
   @override
   Future<Result<void>> sendSystem(String content) async {
+    systemMessages.add(content);
     return const Success<void>(null);
   }
+}
+
+class _FakeFallEventRepository implements FallEventRepository {
+  final events = <_SavedFallEvent>[];
+
+  @override
+  Future<Result<void>> save({
+    double? lat,
+    double? lng,
+    required String status,
+  }) async {
+    events.add(_SavedFallEvent(lat: lat, lng: lng, status: status));
+    return const Success<void>(null);
+  }
+}
+
+class _SavedFallEvent {
+  const _SavedFallEvent({this.lat, this.lng, required this.status});
+
+  final double? lat;
+  final double? lng;
+  final String status;
 }
 
 class _FakeLocationRepository implements LocationRepository {
@@ -201,5 +301,46 @@ class _FakeLocationRepository implements LocationRepository {
   Future<Result<void>> save(PositionData position) async {
     saveCount++;
     return const Success<void>(null);
+  }
+}
+
+class _FakeAccelerometerRepository implements AccelerometerRepository {
+  final _magnitudeController = StreamController<double>.broadcast();
+  final _modeController = StreamController<SensorMode>.broadcast();
+  SensorMode _mode = SensorMode.real;
+  double? simulatedValue;
+  int simulatedFallCount = 0;
+
+  @override
+  Stream<double> get magnitude => _magnitudeController.stream;
+
+  @override
+  SensorMode get mode => _mode;
+
+  @override
+  Stream<SensorMode> get modeStream => _modeController.stream;
+
+  @override
+  void setMode(SensorMode mode) {
+    _mode = mode;
+    _modeController.add(mode);
+  }
+
+  @override
+  void setSimulatedValue(double value) {
+    simulatedValue = value;
+  }
+
+  @override
+  void simulateFall() {
+    simulatedFallCount++;
+    _magnitudeController
+      ..add(1)
+      ..add(30);
+  }
+
+  Future<void> dispose() async {
+    await _magnitudeController.close();
+    await _modeController.close();
   }
 }

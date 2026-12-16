@@ -5,9 +5,11 @@ import '../features/chat/data/chat_remote_data_source.dart';
 import '../features/chat/data/chat_repository_impl.dart';
 import '../features/chat/domain/chat_repository.dart';
 import '../features/fall_detection/data/accelerometer_repository_impl.dart';
+import '../features/fall_detection/data/fall_event_repository_impl.dart';
 import '../features/fall_detection/data/real_accelerometer_source.dart';
 import '../features/fall_detection/data/simulated_accelerometer_source.dart';
 import '../features/fall_detection/domain/accelerometer_repository.dart';
+import '../features/fall_detection/domain/fall_event_repository.dart';
 import '../features/location/data/location_repository_impl.dart';
 import '../features/location/domain/location_repository.dart';
 
@@ -40,5 +42,8 @@ void setupDi() {
   );
   getIt.registerLazySingleton<AccelerometerRepository>(
     () => getIt<AccelerometerRepositoryImpl>(),
+  );
+  getIt.registerLazySingleton<FallEventRepository>(
+    () => FallEventRepositoryImpl(getIt<SupabaseClient>()),
   );
 }
