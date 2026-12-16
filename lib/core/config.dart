@@ -1,2 +1,2 @@
-const supabaseUrl = 'https://your-project.supabase.co';
-const supabaseAnonKey = 'YOUR_SUPABASE_ANON_KEY';
+const supabaseUrl = 'https://ttaubbevxcawwvrlfmti.supabase.co';
+const supabaseAnonKey = 'sb_publishable_tdm3ofNK0XihtN-k-ZadyA_q0QDa9xg';

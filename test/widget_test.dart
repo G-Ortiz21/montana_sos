@@ -7,13 +7,17 @@ import 'package:montana_sos/core/result.dart';
 import 'package:montana_sos/features/chat/domain/chat_message.dart';
 import 'package:montana_sos/features/chat/domain/chat_repository.dart';
 import 'package:montana_sos/features/fall_detection/domain/accelerometer_repository.dart';
+import 'package:montana_sos/features/fall_detection/domain/fall_event.dart';
 import 'package:montana_sos/features/fall_detection/domain/fall_event_repository.dart';
 import 'package:montana_sos/features/fall_detection/domain/sensor_mode.dart';
 import 'package:montana_sos/features/location/domain/location_permission_status.dart';
 import 'package:montana_sos/features/location/domain/location_repository.dart';
 import 'package:montana_sos/features/location/domain/position_data.dart';
+import 'package:montana_sos/features/map/domain/position_repository.dart';
 import 'package:montana_sos/features/role_selection/domain/app_role.dart';
 import 'package:montana_sos/features/role_selection/presentation/role_cubit.dart';
+import 'package:montana_sos/features/weather/domain/weather.dart';
+import 'package:montana_sos/features/weather/domain/weather_repository.dart';
 import 'package:montana_sos/main.dart';
 
 final _getIt = GetIt.instance;
@@ -21,6 +25,8 @@ late _FakeLocationRepository _locationRepository;
 late _FakeAccelerometerRepository _accelerometerRepository;
 late _FakeChatRepository _chatRepository;
 late _FakeFallEventRepository _fallEventRepository;
+late _FakePositionRepository _positionRepository;
+late _FakeWeatherRepository _weatherRepository;
 
 void main() {
   setUp(() {
@@ -28,15 +34,21 @@ void main() {
     _accelerometerRepository = _FakeAccelerometerRepository();
     _chatRepository = _FakeChatRepository();
     _fallEventRepository = _FakeFallEventRepository();
+    _positionRepository = _FakePositionRepository();
+    _weatherRepository = _FakeWeatherRepository();
     _getIt.registerSingleton<ChatRepository>(_chatRepository);
     _getIt.registerSingleton<LocationRepository>(_locationRepository);
     _getIt.registerSingleton<AccelerometerRepository>(_accelerometerRepository);
     _getIt.registerSingleton<FallEventRepository>(_fallEventRepository);
+    _getIt.registerSingleton<PositionRepository>(_positionRepository);
+    _getIt.registerSingleton<WeatherRepository>(_weatherRepository);
   });
 
   tearDown(() async {
     await _getIt.reset();
     await _accelerometerRepository.dispose();
+    await _fallEventRepository.dispose();
+    await _positionRepository.dispose();
   });
 
   test('RoleCubit stores the selected role', () {
@@ -195,6 +207,30 @@ void main() {
       'El andinista indicó que está bien',
     ]);
   });
+
+  testWidgets('Rescatista sees only incoming fall alerts', (tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.tap(find.text('Entrar como rescatista'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Esperando posición del andinista'), findsNWidgets(2));
+
+    _fallEventRepository.eventsController.add(
+      FallEvent(
+        id: 'fall-1',
+        status: 'no_response',
+        createdAt: DateTime(2026, 12, 16, 16, 23, 21),
+        lat: 46.8523,
+        lng: -121.7603,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Posible caída del andinista'), findsOneWidget);
+    expect(find.text('Hora: 16:23:21'), findsOneWidget);
+    expect(find.text('Lat: 46.85230, Lng: -121.76030'), findsOneWidget);
+  });
 }
 
 FilledButton _simulateFallButton(WidgetTester tester) {
@@ -250,6 +286,10 @@ class _FakeChatRepository implements ChatRepository {
 
 class _FakeFallEventRepository implements FallEventRepository {
   final events = <_SavedFallEvent>[];
+  final eventsController = StreamController<FallEvent>.broadcast();
+
+  @override
+  Stream<FallEvent> watchNewEvents() => eventsController.stream;
 
   @override
   Future<Result<void>> save({
@@ -259,6 +299,24 @@ class _FakeFallEventRepository implements FallEventRepository {
   }) async {
     events.add(_SavedFallEvent(lat: lat, lng: lng, status: status));
     return const Success<void>(null);
+  }
+
+  Future<void> dispose() => eventsController.close();
+}
+
+class _FakePositionRepository implements PositionRepository {
+  final controller = StreamController<PositionData?>.broadcast();
+
+  @override
+  Stream<PositionData?> watchLast() => controller.stream;
+
+  Future<void> dispose() => controller.close();
+}
+
+class _FakeWeatherRepository implements WeatherRepository {
+  @override
+  Future<Result<Weather>> getAt(double lat, double lng) async {
+    return const Success(Weather(temperatureC: 12.5, windSpeedKmh: 8.3));
   }
 }
 

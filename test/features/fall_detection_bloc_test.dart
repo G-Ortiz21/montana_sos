@@ -7,6 +7,7 @@ import 'package:montana_sos/features/chat/domain/chat_repository.dart';
 import 'package:montana_sos/features/fall_detection/domain/accelerometer_repository.dart';
 import 'package:montana_sos/features/fall_detection/domain/fall_detection_event.dart';
 import 'package:montana_sos/features/fall_detection/domain/fall_detection_state.dart';
+import 'package:montana_sos/features/fall_detection/domain/fall_event.dart';
 import 'package:montana_sos/features/fall_detection/domain/fall_event_repository.dart';
 import 'package:montana_sos/features/fall_detection/domain/sensor_mode.dart';
 import 'package:montana_sos/features/fall_detection/presentation/fall_detection_bloc.dart';
@@ -240,6 +241,9 @@ class _FakeChatRepository implements ChatRepository {
 
 class _FakeFallEventRepository implements FallEventRepository {
   final saved = <_SavedEvent>[];
+
+  @override
+  Stream<FallEvent> watchNewEvents() => const Stream.empty();
 
   @override
   Future<Result<void>> save({
