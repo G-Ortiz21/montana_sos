@@ -4,15 +4,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:montana_sos/core/result.dart';
 import 'package:montana_sos/features/chat/domain/chat_message.dart';
 import 'package:montana_sos/features/chat/domain/chat_repository.dart';
+import 'package:montana_sos/features/location/domain/location_permission_status.dart';
+import 'package:montana_sos/features/location/domain/location_repository.dart';
+import 'package:montana_sos/features/location/domain/position_data.dart';
 import 'package:montana_sos/features/role_selection/domain/app_role.dart';
 import 'package:montana_sos/features/role_selection/presentation/role_cubit.dart';
 import 'package:montana_sos/main.dart';
 
 final _getIt = GetIt.instance;
+late _FakeLocationRepository _locationRepository;
 
 void main() {
   setUp(() {
+    _locationRepository = _FakeLocationRepository();
     _getIt.registerSingleton<ChatRepository>(_FakeChatRepository());
+    _getIt.registerSingleton<LocationRepository>(_locationRepository);
   });
 
   tearDown(() async {
@@ -79,6 +85,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Entrar como rescatista'), findsOneWidget);
   });
+
+  testWidgets('Denied location permission keeps the Andinista page open', (
+    tester,
+  ) async {
+    _locationRepository.permissionStatus = LocationPermissionStatus.denied;
+    await tester.pumpWidget(const MyApp());
+
+    await tester.tap(find.text('Entrar como andinista'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining(
+        'La ubicación es necesaria para que el rescatista pueda ver',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Salir'), findsOneWidget);
+    expect(find.text('Mensaje del sistema'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Location is saved immediately, periodically, and stops on exit',
+    (tester) async {
+      await tester.pumpWidget(const MyApp());
+
+      await tester.tap(find.text('Entrar como andinista'));
+      await tester.pumpAndSettle();
+      expect(_locationRepository.getCurrentCount, 1);
+      expect(_locationRepository.saveCount, 1);
+
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump();
+      expect(_locationRepository.getCurrentCount, 2);
+      expect(_locationRepository.saveCount, 2);
+
+      await tester.tap(find.text('Salir'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pump();
+      expect(_locationRepository.getCurrentCount, 2);
+      expect(_locationRepository.saveCount, 2);
+    },
+  );
 }
 
 class _FakeChatRepository implements ChatRepository {
@@ -117,6 +166,40 @@ class _FakeChatRepository implements ChatRepository {
 
   @override
   Future<Result<void>> sendSystem(String content) async {
+    return const Success<void>(null);
+  }
+}
+
+class _FakeLocationRepository implements LocationRepository {
+  LocationPermissionStatus permissionStatus = LocationPermissionStatus.granted;
+  PositionData? _lastKnown;
+  int getCurrentCount = 0;
+  int saveCount = 0;
+
+  static const _position = PositionData(
+    lat: 46.8523,
+    lng: -121.7603,
+    altitude: 4392,
+  );
+
+  @override
+  PositionData? get lastKnown => _lastKnown;
+
+  @override
+  Future<LocationPermissionStatus> requestPermission() async {
+    return permissionStatus;
+  }
+
+  @override
+  Future<Result<PositionData>> getCurrent() async {
+    getCurrentCount++;
+    _lastKnown = _position;
+    return const Success(_position);
+  }
+
+  @override
+  Future<Result<void>> save(PositionData position) async {
+    saveCount++;
     return const Success<void>(null);
   }
 }
